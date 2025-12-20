@@ -16,13 +16,26 @@ class ClienteController
         require_login();
         exigir_permiso('Clientes');
 
-        // Obtener clientes con usuarios
-        $clientes = $pdo->query("
-SELECT c.*, u.nombre_usuario
-FROM clientes c
-LEFT JOIN usuarios u ON c.id_usuario = u.id_usuario
-ORDER BY c.id_cliente DESC
-")->fetchAll();
+        $q = $_GET['q'] ?? null;
+        $sql = "
+            SELECT c.*, u.nombre_usuario
+            FROM clientes c
+            LEFT JOIN usuarios u ON c.id_usuario = u.id_usuario
+        ";
+
+        if ($q) {
+            $sql .= " WHERE c.numero_doc LIKE :q ";
+        }
+
+        $sql .= " ORDER BY c.id_cliente DESC";
+
+        $stmt = $pdo->prepare($sql);
+        if ($q) {
+            $stmt->execute(['q' => "%$q%"]);
+        } else {
+            $stmt->execute();
+        }
+        $clientes = $stmt->fetchAll();
 
         // Traer usuarios para el select
         $usuarios = $pdo->query("SELECT * FROM usuarios WHERE rol != 'admin' ORDER BY nombre_usuario")->fetchAll();
@@ -52,6 +65,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
                 $_POST['email'] ?? ''
             ]);
 
+            \log_activity('crear', "Creó al cliente: " . $_POST['nombre_cliente'], 'Clientes');
             header('Location: /GP-Factura.Pro/clientes');
             exit;
         }
@@ -105,6 +119,7 @@ WHERE id_cliente = ?
                 $id
             ]);
 
+            \log_activity('editar', "Actualizó al cliente ID: $id", 'Clientes');
             header('Location: /GP-Factura.Pro/clientes');
             exit;
         }
@@ -122,6 +137,7 @@ WHERE id_cliente = ?
             try {
                 $stmt = $pdo->prepare("DELETE FROM clientes WHERE id_cliente = ?");
                 $stmt->execute([$id]);
+                \log_activity('eliminar', "Eliminó al cliente ID: $id", 'Clientes');
             } catch (\PDOException $e) {
                 if ($e->getCode() == '23000' && strpos($e->getMessage(), '1451') !== false) {
                     header('Location: ' . BASE_URL . '/clientes?error=constraint_violation');

@@ -9,6 +9,7 @@ use App\Models\Pago;
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception;
 use Dompdf\Dompdf;
+use Dompdf\Options;
 
 class FacturaController extends Controller
 {
@@ -64,6 +65,198 @@ class FacturaController extends Controller
         ]);
     }
 
+    // New Public Method for Mobile View (QR Target)
+    public function external()
+    {
+        // Public access, no auth check (safe for "vendible" requirement)
+        $id = $_GET['id'] ?? null;
+        if (!$id) {
+            die("ID no especificado");
+        }
+
+        // --- PREVIEW MODE HANDLER ---
+        if ($id === 'PREVIEW') {
+            // Fake data for visual verification
+            $factura = [
+                'numero_factura' => 'PRE-001',
+                'fecha_emision' => date('Y-m-d H:i:s'),
+                'subtotal' => 100000,
+                'impuestos' => 19000,
+                'total' => 119000,
+            ];
+            $empresa = [
+                'razon_social' => 'EMPRESA DEMO S.A.S',
+                'nit' => '900.123.456-7',
+                'direccion' => 'Calle Falsa 123',
+                'telefono' => '3001234567'
+            ];
+            $cliente = [
+                'nombre_cliente' => 'Cliente de Prueba',
+                'numero_doc' => '123456789',
+                'direccion' => 'Carrera 45 # 6-7',
+                'email' => 'cliente@demo.com'
+            ];
+            $items = [
+                ['nombre_producto' => 'Producto Demo 1', 'codigo_producto' => 'P001', 'cantidad' => 2, 'subtotal' => 50000],
+                ['nombre_producto' => 'Producto Demo 2', 'codigo_producto' => 'P002', 'cantidad' => 1, 'subtotal' => 69000]
+            ];
+            $resolucion = [
+                'numero_resolucion' => '18760000001',
+                'fecha_resolucion' => '2024-01-01',
+                'prefijo' => 'SETT',
+                'consecutivo_inicial' => 1,
+                'consecutivo_final' => 1000
+            ];
+
+            require __DIR__ . '/../Views/facturas/external.php';
+            return;
+        }
+        // ----------------------------
+
+        $model = new Factura();
+        $factura = $model->find($id);
+
+        if (!$factura) {
+            die("Factura no encontrada");
+        }
+
+        $pdo = \App\Core\Database::getInstance()->getConnection();
+
+        // Fetch related data
+        $stmtEmp = $pdo->prepare("SELECT * FROM empresas WHERE id_empresa = ?");
+        $stmtEmp->execute([$factura['id_empresa']]);
+        $empresa = $stmtEmp->fetch(\PDO::FETCH_ASSOC);
+
+        $stmtCli = $pdo->prepare("SELECT * FROM clientes WHERE id_cliente = ?");
+        $stmtCli->execute([$factura['id_cliente']]);
+        $cliente = $stmtCli->fetch(\PDO::FETCH_ASSOC);
+
+        $stmtItems = $pdo->prepare("
+             SELECT p.nombre_producto, p.codigo_producto, df.cantidad, df.precio_unitario, df.subtotal
+             FROM detalle_factura df
+             INNER JOIN productos p ON p.id_producto = df.id_producto
+             WHERE df.id_factura = ?
+        ");
+        $stmtItems->execute([$id]);
+        $items = $stmtItems->fetchAll(\PDO::FETCH_ASSOC);
+
+        $resolucionModel = new Resolucion();
+        $resolucion = $resolucionModel->getActive();
+
+        // Directly require the view file since generic view() might include admin headers
+        $viewPath = __DIR__ . '/../Views/facturas/external.php';
+        if (file_exists($viewPath)) {
+            extract([
+                'factura' => $factura,
+                'empresa' => $empresa,
+                'cliente' => $cliente,
+                'items' => $items,
+                'resolucion' => $resolucion
+            ]);
+            require $viewPath;
+        } else {
+            die("View not found");
+        }
+    }
+
+    public function preview()
+    {
+        require_once __DIR__ . '/../Core/auth.php';
+        if (!tiene_permiso('facturas', 'crear')) {
+            bloquear();
+        }
+
+        if (file_exists(__DIR__ . '/../../vendor/autoload.php')) {
+            require_once __DIR__ . '/../../vendor/autoload.php';
+        }
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $pdo = \App\Core\Database::getInstance()->getConnection();
+
+            // 1. Gather Data (Similar to store but without saving)
+            $id_empresa = $_POST['id_empresa'];
+            $id_cliente = $_POST['id_cliente'];
+            $fecha_emision = date('Y-m-d H:i:s');
+
+            // Fetch Entities
+            $cliente_info = $pdo->prepare("SELECT * FROM clientes WHERE id_cliente = ?");
+            $cliente_info->execute([$id_cliente]);
+            $cliente = $cliente_info->fetch(\PDO::FETCH_ASSOC);
+
+            $empresa_info = $pdo->prepare("SELECT * FROM empresas WHERE id_empresa = ?");
+            $empresa_info->execute([$id_empresa]);
+            $empresa = $empresa_info->fetch(\PDO::FETCH_ASSOC);
+
+            $resolucionModel = new Resolucion();
+            $resolucion = $resolucionModel->getActive();
+
+            // Preview Number (Next available)
+            $nuevo_numero = $resolucion['consecutivo_actual'] + 1;
+            $numero_factura = ($resolucion['prefijo'] ? $resolucion['prefijo'] . '-' : '') . $nuevo_numero;
+
+            // Items & Totals Logic
+            $subtotal = 0;
+            $items = [];
+
+            if (isset($_POST['productos'])) {
+                foreach ($_POST['productos'] as $prod) {
+                    $qty = $prod['cantidad'];
+                    $price = $prod['precio_unitario'];
+                    $lineTotal = $qty * $price;
+                    $subtotal += $lineTotal;
+
+                    // Fetch product name/code for display
+                    $stmtP = $pdo->prepare("SELECT nombre_producto, codigo_producto FROM productos WHERE id_producto = ?");
+                    $stmtP->execute([$prod['id_producto']]);
+                    $pData = $stmtP->fetch(\PDO::FETCH_ASSOC);
+
+                    $items[] = [
+                        'cantidad' => $qty,
+                        'codigo_producto' => $pData['codigo_producto'] ?? 'N/A',
+                        'nombre_producto' => $pData['nombre_producto'] ?? 'Producto desconocid',
+                        'precio_unitario' => $price,
+                        'subtotal' => $lineTotal
+                    ];
+                }
+            }
+
+            // Taxes
+            $total_impuestos = 0;
+            if (!empty($_POST['impuestos'])) {
+                foreach ($_POST['impuestos'] as $imp) {
+                    $val = $subtotal * ($imp['porcentaje'] / 100);
+                    $total_impuestos += $val;
+                }
+            }
+            $total = $subtotal + $total_impuestos;
+
+            // Factura Data Wrapper
+            $facturaData = [
+                'numero_factura' => $numero_factura,
+                'fecha_emision' => $fecha_emision,
+                'subtotal' => $subtotal,
+                'impuestos' => $total_impuestos,
+                'total' => $total,
+                'resolucion' => $resolucion,
+                'referencia_pago' => 'PREV-' . strtoupper(uniqid())
+            ];
+
+            // Generate HTML
+            $html = $this->generatePDFHtml($facturaData, $items, $empresa, $cliente, $resolucion, true);
+
+            // Stream PDF
+            $options = new Options();
+            $options->set('isRemoteEnabled', true);
+            $dompdf = new Dompdf($options);
+            $dompdf->loadHtml($html);
+            $dompdf->setPaper('A4', 'portrait');
+            $dompdf->render();
+
+            $dompdf->stream("Previsualizacion_Factura.pdf", ["Attachment" => 0]);
+            exit;
+        }
+    }
+
     public function store()
     {
         require_once __DIR__ . '/../Core/auth.php';
@@ -71,7 +264,6 @@ class FacturaController extends Controller
             bloquear();
         }
 
-        // Ensure vendor is loaded if not already
         if (file_exists(__DIR__ . '/../../vendor/autoload.php')) {
             require_once __DIR__ . '/../../vendor/autoload.php';
         }
@@ -96,7 +288,6 @@ class FacturaController extends Controller
             // Process Data
             $id_empresa = $_POST['id_empresa'];
             $id_cliente = $_POST['id_cliente'];
-            // Automatic Date: Ignore POST, use server time
             $fecha_emision = date('Y-m-d H:i:s');
             $estado = $_POST['estado'];
 
@@ -155,8 +346,9 @@ class FacturaController extends Controller
                 // Update Resolution
                 $resolucionModel->incrementCurrent($resolucion['id_resolucion']);
 
+                \log_activity('crear', "Creó la factura #$numero_factura (ID: $id_factura)", 'Facturas');
+
                 // --- EMAIL & PDF LOGIC ---
-                // Obtener cliente y empresa directamente con PDO (igual que en referencia)
                 $pdo = \App\Core\Database::getInstance()->getConnection();
 
                 $cliente_info = $pdo->prepare("SELECT * FROM clientes WHERE id_cliente = ?");
@@ -170,6 +362,7 @@ class FacturaController extends Controller
                 if (!empty($cliente['email'])) {
                     // --- GENERATE PAYMENT REFERENCE AND CREATE PENDING PAYMENT ---
                     $pagoModel = new Pago();
+                    // Just in case generateReference is not static or needs instance
                     $referencia_pago = $pagoModel->generateReference();
 
                     // Create pending payment record
@@ -188,13 +381,9 @@ class FacturaController extends Controller
 
                     $mail = new PHPMailer(true);
                     try {
-                        // Create PDF
-                        $dompdf = new Dompdf();
-
-                        // Fetch items from DB for consistency
-                        $pdo = \App\Core\Database::getInstance()->getConnection();
+                        // Prepare Data for PDF Generator
                         $stmtItems = $pdo->prepare("
-                            SELECT p.nombre_producto, df.cantidad, df.precio_unitario, df.subtotal
+                            SELECT p.nombre_producto, p.codigo_producto, df.cantidad, df.precio_unitario, df.subtotal
                             FROM detalle_factura df
                             INNER JOIN productos p ON p.id_producto = df.id_producto
                             WHERE df.id_factura = ?
@@ -202,168 +391,16 @@ class FacturaController extends Controller
                         $stmtItems->execute([$id_factura]);
                         $items = $stmtItems->fetchAll(\PDO::FETCH_ASSOC);
 
-                        // PDF HTML Structure - Traditional Business Format
-                        $html = "
-                        <style>
-                            body { font-family: 'Helvetica', 'Arial', sans-serif; color: #333; margin: 0; padding: 25px; font-size: 11px; }
-                            .invoice-header { border-bottom: 3px solid #1e3c72; padding-bottom: 15px; margin-bottom: 20px; }
-                            .header-grid { display: table; width: 100%; }
-                            .header-left { display: table-cell; width: 60%; vertical-align: top; }
-                            .header-right { display: table-cell; width: 40%; vertical-align: top; text-align: right; }
-                            .company-name { font-size: 20px; font-weight: bold; color: #1e3c72; margin: 0 0 8px 0; }
-                            .company-info { font-size: 10px; line-height: 1.6; color: #555; }
-                            .invoice-title { font-size: 24px; font-weight: bold; color: #1e3c72; margin: 0 0 5px 0; }
-                            .invoice-number { font-size: 14px; font-weight: bold; color: #333; margin: 3px 0; }
-                            .invoice-date { font-size: 10px; color: #666; }
-                            
-                            .info-section { margin: 20px 0; }
-                            .section-grid { display: table; width: 100%; margin-bottom: 15px; }
-                            .section-left { display: table-cell; width: 50%; vertical-align: top; padding-right: 10px; }
-                            .section-right { display: table-cell; width: 50%; vertical-align: top; padding-left: 10px; }
-                            
-                            .info-box { border: 1px solid #ddd; padding: 12px; background: #f9f9f9; border-radius: 4px; }
-                            .info-box-title { font-size: 11px; font-weight: bold; color: #1e3c72; text-transform: uppercase; margin: 0 0 8px 0; border-bottom: 1px solid #ddd; padding-bottom: 5px; }
-                            .info-box p { margin: 4px 0; font-size: 10px; line-height: 1.5; }
-                            .info-box p strong { color: #333; }
-                            
-                            .payment-box { border: 2px solid #667eea; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 15px; border-radius: 6px; margin: 15px 0; }
-                            .payment-box-title { font-size: 12px; font-weight: bold; text-align: center; margin: 0 0 10px 0; text-transform: uppercase; }
-                            .payment-ref-box { background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4); padding: 12px; border-radius: 4px; text-align: center; }
-                            .payment-ref-label { font-size: 9px; text-transform: uppercase; letter-spacing: 1px; margin: 0 0 6px 0; opacity: 0.9; }
-                            .payment-ref-number { font-size: 18px; font-weight: bold; letter-spacing: 2px; font-family: 'Courier New', monospace; margin: 0; }
-                            .payment-instructions { font-size: 9px; margin: 10px 0 0 0; line-height: 1.6; opacity: 0.95; }
-                            
-                            table { width: 100%; border-collapse: collapse; margin: 15px 0; }
-                            thead { background: #1e3c72; color: white; }
-                            thead th { padding: 10px 8px; text-align: left; font-size: 10px; font-weight: 600; text-transform: uppercase; border: 1px solid #1e3c72; }
-                            tbody tr { border-bottom: 1px solid #ddd; }
-                            tbody tr:nth-child(even) { background: #f9f9f9; }
-                            tbody td { padding: 8px; font-size: 10px; border: 1px solid #ddd; }
-                            tbody td.center { text-align: center; }
-                            tbody td.right { text-align: right; }
-                            tbody td.desc { font-weight: 500; }
-                            
-                            .totals-container { margin-top: 20px; }
-                            .totals-grid { display: table; width: 100%; }
-                            .totals-left { display: table-cell; width: 60%; vertical-align: top; }
-                            .totals-right { display: table-cell; width: 40%; vertical-align: top; }
-                            .totals-box { border: 1px solid #ddd; background: #f5f5f5; padding: 12px; }
-                            .totals-row { display: table; width: 100%; margin-bottom: 6px; }
-                            .totals-label { display: table-cell; text-align: right; padding-right: 15px; font-size: 11px; color: #555; }
-                            .totals-value { display: table-cell; text-align: right; font-size: 11px; font-weight: 600; color: #333; width: 120px; }
-                            .totals-final { border-top: 2px solid #1e3c72; padding-top: 8px; margin-top: 8px; }
-                            .totals-final .totals-label { font-size: 13px; font-weight: bold; color: #1e3c72; text-transform: uppercase; }
-                            .totals-final .totals-value { font-size: 16px; font-weight: bold; color: #1e3c72; }
-                            
-                            .footer-notes { margin-top: 25px; padding-top: 15px; border-top: 1px solid #ddd; font-size: 9px; color: #666; text-align: center; line-height: 1.6; }
-                        </style>
-                        
-                        <!-- Header -->
-                        <div class='invoice-header'>
-                            <div class='header-grid'>
-                                <div class='header-left'>
-                                    <h1 class='company-name'>{$empresa['razon_social']}</h1>
-                                    <div class='company-info'>
-                                        <strong>NIT:</strong> {$empresa['nit']}<br>
-                                        <strong>Dirección:</strong> {$empresa['direccion']}<br>
-                                        <strong>Teléfono:</strong> {$empresa['telefono']}<br>
-                                        <strong>Email:</strong> {$empresa['email']}
-                                    </div>
-                                </div>
-                                <div class='header-right'>
-                                    <h2 class='invoice-title'>FACTURA</h2>
-                                    <p class='invoice-number'>N° $numero_factura</p>
-                                    <p class='invoice-date'>Fecha: $fecha_emision</p>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <!-- Client and Payment Info -->
-                        <div class='info-section'>
-                            <div class='section-grid'>
-                                <div class='section-left'>
-                                    <div class='info-box'>
-                                        <h3 class='info-box-title'>Facturar a:</h3>
-                                        <p><strong>{$cliente['nombre_cliente']}</strong></p>
-                                        <p><strong>{$cliente['tipo_doc']}:</strong> {$cliente['numero_doc']}</p>
-                                        <p><strong>Dirección:</strong> {$cliente['direccion']}</p>
-                                        <p><strong>Email:</strong> {$cliente['email']}</p>
-                                    </div>
-                                </div>
-                                <div class='section-right'>
-                                    <div class='payment-box'>
-                                        <h3 class='payment-box-title'>💳 Información de Pago</h3>
-                                        <div class='payment-ref-box'>
-                                            <p class='payment-ref-label'>Referencia de Pago</p>
-                                            <p class='payment-ref-number'>$referencia_pago</p>
-                                        </div>
-                                        <p class='payment-instructions'>
-                                            ✓ Use esta referencia al realizar su pago<br>
-                                            ✓ Conserve este número para consultas<br>
-                                            ✓ Válida para todos los métodos de pago
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <!-- Items Table -->
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th style='width: 8%; text-align: center;'>CANT.</th>
-                                    <th style='width: 52%;'>DESCRIPCIÓN</th>
-                                    <th style='width: 20%; text-align: right;'>PRECIO UNIT.</th>
-                                    <th style='width: 20%; text-align: right;'>TOTAL</th>
-                                </tr>
-                            </thead>
-                            <tbody>";
+                        $facturaData = $data;
+                        $facturaData['id_factura'] = $id_factura; // Add ID for QR Link
+                        $facturaData['referencia_pago'] = $referencia_pago;
 
-                        foreach ($items as $index => $item) {
-                            $html .= "
-                                <tr>
-                                    <td class='center'>{$item['cantidad']}</td>
-                                    <td class='desc'>{$item['nombre_producto']}</td>
-                                    <td class='right'>$" . number_format($item['precio_unitario'], 2) . "</td>
-                                    <td class='right'>$" . number_format($item['subtotal'], 2) . "</td>
-                                </tr>";
-                        }
+                        $html = $this->generatePDFHtml($facturaData, $items, $empresa, $cliente, $resolucion);
 
-                        $html .= "
-                            </tbody>
-                        </table>
-                        
-                        <!-- Totals -->
-                        <div class='totals-container'>
-                            <div class='totals-grid'>
-                                <div class='totals-left'></div>
-                                <div class='totals-right'>
-                                    <div class='totals-box'>
-                                        <div class='totals-row'>
-                                            <div class='totals-label'>Subtotal:</div>
-                                            <div class='totals-value'>$" . number_format($subtotal, 2) . "</div>
-                                        </div>
-                                        <div class='totals-row'>
-                                            <div class='totals-label'>Impuestos:</div>
-                                            <div class='totals-value'>$" . number_format($total_impuestos, 2) . "</div>
-                                        </div>
-                                        <div class='totals-row totals-final'>
-                                            <div class='totals-label'>Total a Pagar:</div>
-                                            <div class='totals-value'>$" . number_format($total, 2) . "</div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <!-- Footer -->
-                        <div class='footer-notes'>
-                            <p><strong>Gracias por su preferencia</strong></p>
-                            <p>Este documento es una factura electrónica generada por GP-Factura.Pro y tiene validez legal.</p>
-                            <p>Para consultas o aclaraciones, por favor contacte a gpfacturapro@gmail.com</p>
-                        </div>
-                        ";
-
+                        // Create PDF
+                        $options = new Options();
+                        $options->set('isRemoteEnabled', true);
+                        $dompdf = new Dompdf($options);
                         $dompdf->loadHtml($html);
                         $dompdf->setPaper('A4');
                         $dompdf->render();
@@ -371,7 +408,7 @@ class FacturaController extends Controller
                         $pdf_path = tempnam(sys_get_temp_dir(), 'factura_') . '.pdf';
                         file_put_contents($pdf_path, $dompdf->output());
 
-                        // SMTP Settings (exactamente como en factura_create.php)
+                        // SMTP Settings
                         $mail->isSMTP();
                         $mail->Host = "smtp.gmail.com";
                         $mail->SMTPAuth = true;
@@ -379,140 +416,14 @@ class FacturaController extends Controller
                         $mail->Password = "qldpshdyzgwoeeha";
                         $mail->SMTPSecure = 'tls';
                         $mail->Port = 587;
-                        $mail->SMTPDebug = 0; // 0 = off, 2 = debug output
+                        $mail->SMTPDebug = 0;
 
                         $mail->setFrom("gpfacturapro@gmail.com", "GP-Factura.Pro");
                         $mail->addAddress($cliente['email']);
                         $mail->isHTML(true);
                         $mail->Subject = "Factura Electrónica #$numero_factura";
 
-                        // Email Body - Traditional Business Format (matching PDF)
-                        $mail->Body = "
-                        <div style='max-width: 750px; margin: 0 auto; font-family: Arial, Helvetica, sans-serif; background-color: #ffffff; border: 1px solid #ddd;'>
-                            
-                            <!-- Header Section -->
-                            <div style='border-bottom: 3px solid #1e3c72; padding: 25px 30px; background: #f8f9fa;'>
-                                <table width='100%' cellpadding='0' cellspacing='0'>
-                                    <tr>
-                                        <td style='width: 60%; vertical-align: top;'>
-                                            <h1 style='margin: 0 0 10px 0; font-size: 22px; font-weight: bold; color: #1e3c72;'>{$empresa['razon_social']}</h1>
-                                            <p style='margin: 3px 0; font-size: 12px; color: #555; line-height: 1.6;'>
-                                                <strong>NIT:</strong> {$empresa['nit']}<br>
-                                                <strong>Dirección:</strong> {$empresa['direccion']}<br>
-                                                <strong>Teléfono:</strong> {$empresa['telefono']}<br>
-                                                <strong>Email:</strong> {$empresa['email']}
-                                            </p>
-                                        </td>
-                                        <td style='width: 40%; vertical-align: top; text-align: right;'>
-                                            <h2 style='margin: 0 0 8px 0; font-size: 26px; font-weight: bold; color: #1e3c72;'>FACTURA</h2>
-                                            <p style='margin: 3px 0; font-size: 15px; font-weight: bold; color: #333;'>N° $numero_factura</p>
-                                            <p style='margin: 3px 0; font-size: 12px; color: #666;'>Fecha: $fecha_emision</p>
-                                        </td>
-                                    </tr>
-                                </table>
-                            </div>
-                            
-                            <!-- Main Content -->
-                            <div style='padding: 30px;'>
-                                
-                                <!-- Client and Payment Info -->
-                                <table width='100%' cellpadding='0' cellspacing='0' style='margin-bottom: 25px;'>
-                                    <tr>
-                                        <td style='width: 50%; vertical-align: top; padding-right: 10px;'>
-                                            <div style='border: 1px solid #ddd; padding: 15px; background: #f9f9f9; border-radius: 6px;'>
-                                                <h3 style='margin: 0 0 10px 0; font-size: 13px; font-weight: bold; color: #1e3c72; text-transform: uppercase; border-bottom: 1px solid #ddd; padding-bottom: 6px;'>Facturar a:</h3>
-                                                <p style='margin: 5px 0; font-size: 12px; line-height: 1.6;'>
-                                                    <strong style='color: #333;'>{$cliente['nombre_cliente']}</strong><br>
-                                                    <strong>{$cliente['tipo_doc']}:</strong> {$cliente['numero_doc']}<br>
-                                                    <strong>Dirección:</strong> {$cliente['direccion']}<br>
-                                                    <strong>Email:</strong> {$cliente['email']}
-                                                </p>
-                                            </div>
-                                        </td>
-                                        <td style='width: 50%; vertical-align: top; padding-left: 10px;'>
-                                            <div style='border: 2px solid #667eea; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 18px; border-radius: 8px;'>
-                                                <h3 style='margin: 0 0 12px 0; font-size: 14px; font-weight: bold; text-align: center; text-transform: uppercase;'>💳 Información de Pago</h3>
-                                                <div style='background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4); padding: 14px; border-radius: 6px; text-align: center;'>
-                                                    <p style='margin: 0 0 8px 0; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.9;'>Referencia de Pago</p>
-                                                    <p style='margin: 0; font-size: 20px; font-weight: bold; letter-spacing: 2px; font-family: Courier, monospace;'>$referencia_pago</p>
-                                                </div>
-                                                <p style='margin: 12px 0 0 0; font-size: 11px; line-height: 1.6; opacity: 0.95;'>
-                                                    ✓ Use esta referencia al realizar su pago<br>
-                                                    ✓ Conserve este número para consultas<br>
-                                                    ✓ Válida para todos los métodos de pago
-                                                </p>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                </table>
-                                
-                                <!-- Items Table -->
-                                <table cellpadding='0' cellspacing='0' width='100%' style='border-collapse: collapse; margin: 20px 0;'>
-                                    <thead>
-                                        <tr style='background: #1e3c72; color: white;'>
-                                            <th style='padding: 12px 10px; text-align: center; font-size: 11px; font-weight: 600; text-transform: uppercase; border: 1px solid #1e3c72; width: 10%;'>CANT.</th>
-                                            <th style='padding: 12px 10px; text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; border: 1px solid #1e3c72; width: 50%;'>DESCRIPCIÓN</th>
-                                            <th style='padding: 12px 10px; text-align: right; font-size: 11px; font-weight: 600; text-transform: uppercase; border: 1px solid #1e3c72; width: 20%;'>PRECIO UNIT.</th>
-                                            <th style='padding: 12px 10px; text-align: right; font-size: 11px; font-weight: 600; text-transform: uppercase; border: 1px solid #1e3c72; width: 20%;'>TOTAL</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>";
-
-                        foreach ($items as $index => $item) {
-                            $rowBg = ($index % 2 == 0) ? '#ffffff' : '#f9f9f9';
-                            $mail->Body .= "
-                                        <tr style='background: $rowBg;'>
-                                            <td style='padding: 10px; text-align: center; border: 1px solid #ddd; font-size: 12px;'>{$item['cantidad']}</td>
-                                            <td style='padding: 10px; border: 1px solid #ddd; font-size: 12px; font-weight: 500;'>{$item['nombre_producto']}</td>
-                                            <td style='padding: 10px; text-align: right; border: 1px solid #ddd; font-size: 12px;'>$" . number_format($item['precio_unitario'], 2) . "</td>
-                                            <td style='padding: 10px; text-align: right; border: 1px solid #ddd; font-size: 12px; font-weight: 600;'>$" . number_format($item['subtotal'], 2) . "</td>
-                                        </tr>";
-                        }
-
-                        $mail->Body .= "
-                                    </tbody>
-                                </table>
-                                
-                                <!-- Totals Section -->
-                                <table width='100%' cellpadding='0' cellspacing='0' style='margin-top: 25px;'>
-                                    <tr>
-                                        <td style='width: 60%;'></td>
-                                        <td style='width: 40%;'>
-                                            <div style='border: 1px solid #ddd; background: #f5f5f5; padding: 15px;'>
-                                                <table width='100%' cellpadding='0' cellspacing='0'>
-                                                    <tr>
-                                                        <td style='text-align: right; padding: 5px 10px 5px 0; font-size: 13px; color: #555;'>Subtotal:</td>
-                                                        <td style='text-align: right; padding: 5px 0; font-size: 13px; font-weight: 600; color: #333; width: 120px;'>$" . number_format($subtotal, 2) . "</td>
-                                                    </tr>
-                                                    <tr>
-                                                        <td style='text-align: right; padding: 5px 10px 5px 0; font-size: 13px; color: #555;'>Impuestos:</td>
-                                                        <td style='text-align: right; padding: 5px 0; font-size: 13px; font-weight: 600; color: #333;'>$" . number_format($total_impuestos, 2) . "</td>
-                                                    </tr>
-                                                    <tr>
-                                                        <td colspan='2' style='border-top: 2px solid #1e3c72; padding-top: 10px; margin-top: 8px;'></td>
-                                                    </tr>
-                                                    <tr>
-                                                        <td style='text-align: right; padding: 8px 10px 0 0; font-size: 15px; font-weight: bold; color: #1e3c72; text-transform: uppercase;'>Total a Pagar:</td>
-                                                        <td style='text-align: right; padding: 8px 0 0 0; font-size: 18px; font-weight: bold; color: #1e3c72;'>$" . number_format($total, 2) . "</td>
-                                                    </tr>
-                                                </table>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                </table>
-                                
-                            </div>
-                            
-                            <!-- Footer -->
-                            <div style='border-top: 1px solid #ddd; padding: 20px 30px; background: #f8f9fa; text-align: center;'>
-                                <p style='margin: 5px 0; font-size: 13px; font-weight: 600; color: #333;'>Gracias por su preferencia</p>
-                                <p style='margin: 5px 0; font-size: 11px; color: #666; line-height: 1.6;'>
-                                    Este documento es una factura electrónica generada por GP-Factura.Pro y tiene validez legal.<br>
-                                    Para consultas o aclaraciones, contacte a gpfacturapro@gmail.com
-                                </p>
-                            </div>
-                            
-                        </div>";
+                        $mail->Body = $this->generateEmailBody($facturaData, $items, $empresa, $cliente, $referencia_pago);
 
                         $mail->addAttachment($pdf_path, "Factura-$numero_factura.pdf");
                         $mail->send();
@@ -521,12 +432,10 @@ class FacturaController extends Controller
                             unlink($pdf_path); // Cleanup
 
                     } catch (Exception $e) {
-                        // Critical: Show error to user
-                        die("<div style='background: #f8d7da; color: #721c24; padding: 20px; font-family: sans-serif; border: 1px solid #f5c6cb; border-radius: 5px; max-width: 600px; margin: 20px auto;'>
+                        die("<div style='background: #f8d7da; color: #721c24; padding: 20px;'>
                                 <h3>Error al enviar el correo</h3>
-                                <p>La factura se guardó, pero no se pudo enviar el email.</p>
-                                <p><strong>Detalle del error:</strong> " . $mail->ErrorInfo . "</p>
-                                <a href='/GP-Factura.Pro/facturas' style='display: inline-block; margin-top: 10px; color: #721c24; font-weight: bold;'>Volver a facturas</a>
+                                <p>" . $mail->ErrorInfo . "</p>
+                                <a href='/GP-Factura.Pro/facturas'>Volver a facturas</a>
                               </div>");
                     }
                 }
@@ -536,6 +445,476 @@ class FacturaController extends Controller
                 echo "Error al guardar factura.";
             }
         }
+    }
+
+    private function generatePDFHtml($factura, $items, $empresa, $cliente, $resolucion, $isPreview = false)
+    {
+        // Colors
+        $color_primary = '#2C3E50'; // Dark Blue
+        $color_secondary = '#4CAF50'; // Green
+        $color_accent = '#E8F5E9'; // Light Green
+
+        $numero_factura = $factura['numero_factura'];
+        $fecha_emision = $factura['fecha_emision'];
+        $referencia_pago = $factura['referencia_pago'] ?? 'PREVIEW';
+        $subtotal = $factura['subtotal'];
+        $impuestos = $factura['impuestos'];
+        $total = $factura['total'];
+
+        $logo_path = __DIR__ . '/../../public/img/logo_factura.jpg';
+        $logo_data = '';
+        if (file_exists($logo_path)) {
+            $type = pathinfo($logo_path, PATHINFO_EXTENSION);
+            $data = file_get_contents($logo_path);
+            $logo_data = 'data:image/' . $type . ';base64,' . base64_encode($data);
+        }
+
+        $total_letras = $this->numeroALetras($total);
+
+        // QR Code Link to EXTERNAL MOBILE FRIENDLY VIEW
+        // This links to the public view using the configured PUBLIC_URL
+        $base_url = defined('PUBLIC_URL') ? PUBLIC_URL : 'http://localhost/GP-Factura.Pro';
+
+        // Ensure no trailing slash
+        $base_url = rtrim($base_url, '/');
+
+        if ($isPreview) {
+            $qr_link = "$base_url/facturas/external?id=PREVIEW";
+        } elseif (isset($factura['id_factura'])) {
+            $qr_link = "$base_url/facturas/external?id=" . $factura['id_factura'];
+        } else {
+            $qr_link = "$base_url/facturas";
+        }
+
+        $qr_data = urlencode($qr_link);
+        $qr_url = "https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=$qr_data&format=jpeg";
+
+        $html = "
+        <html>
+        <head>
+            <style>
+                body { font-family: 'Helvetica', 'Arial', sans-serif; color: #333; margin: 0; padding: 0; font-size: 10px; }
+                /* Increased bottom margin to prevent cut-off */
+                @page { margin: 30px 40px 60px 40px; } 
+                
+                .header-container { width: 100%; margin-bottom: 20px; border-bottom: 4px solid $color_secondary; padding-bottom: 10px; }
+                .logo-img { max-height: 80px; max-width: 200px; }
+                .header-right { text-align: right; float: right; width: 40%; }
+                .header-left { float: left; width: 55%; }
+                
+                .factura-title { font-size: 20px; font-weight: bold; color: $color_primary; text-transform: uppercase; margin: 0; }
+                .factura-subtitle { font-size: 9px; color: #666; margin-bottom: 5px; text-transform: uppercase; }
+                .factura-details { font-size: 11px; margin-top: 5px; }
+                .factura-details strong { color: $color_primary; }
+                
+                .company-info { font-size: 10px; line-height: 1.4; color: #444; margin-top: 10px; }
+                .company-name { font-size: 16px; font-weight: bold; color: $color_primary; margin-bottom: 4px; }
+                
+                .clear { clear: both; }
+                
+                .sections-container { width: 100%; margin: 20px 0; display: table; }
+                .section-box { display: table-cell; width: 48%; vertical-align: top; padding: 10px; border: 1px solid #ddd; background: #fdfdfd; border-radius: 5px; }
+                .spacer { display: table-cell; width: 4%; }
+                
+                .section-title { 
+                    background: $color_secondary; 
+                    color: white; 
+                    padding: 4px 8px; 
+                    font-weight: bold; 
+                    text-transform: uppercase; 
+                    font-size: 11px; 
+                    border-radius: 3px;
+                    display: inline-block;
+                    margin-bottom: 8px;
+                }
+                
+                .client-info p { margin: 2px 0; }
+                .client-info strong { color: $color_primary; }
+                
+                table.items { width: 100%; border-collapse: collapse; margin-top: 15px; }
+                table.items th { 
+                    background: $color_secondary; 
+                    color: white; 
+                    padding: 8px 5px; 
+                    font-size: 10px; 
+                    text-transform: uppercase; 
+                    text-align: center;
+                    border: 1px solid #388E3C;
+                }
+                table.items td { border: 1px solid #ddd; padding: 6px; font-size: 10px; }
+                table.items tr:nth-child(even) { background-color: $color_accent; }
+                
+                .text-right { text-align: right; }
+                .text-center { text-align: center; }
+                .text-bold { font-weight: bold; }
+                
+                /* Layout for Totals and Footer */
+                .totals-container { width: 100%; margin-top: 20px; page-break-inside: avoid; }
+                .totals-layout-table { width: 100%; border-collapse: collapse; }
+                .totals-layout-left { width: 55%; vertical-align: top; padding-right: 20px; }
+                .totals-layout-right { width: 45%; vertical-align: top; }
+                
+                .totals-table { width: 100%; border-collapse: collapse; }
+                .totals-table td { padding: 5px; font-size: 11px; }
+                .totals-table .label { text-align: right; color: #555; font-weight: bold; padding-right: 10px; }
+                .totals-table .value { text-align: right; color: #333; width: 100px; }
+                .total-final { background: $color_primary; color: white; font-size: 14px; padding: 8px; font-weight: bold; border-radius: 4px; }
+                
+                .amount-words { 
+                    background: #f0f0f0; 
+                    padding: 10px; 
+                    border-left: 4px solid $color_primary;
+                    font-size: 10px; 
+                    color: #555;
+                    border-radius: 3px;
+                }
+                
+                .footer-fiscal { 
+                    margin-top: 30px; 
+                    padding-top: 15px; 
+                    border-top: 2px dashed #ccc; 
+                    font-size: 9px; 
+                    color: #777; 
+                    page-break-inside: avoid; 
+                }
+                .text-mini { font-size: 8px; color: #999; }
+                
+                .qr-layout-table { width: 100%; border-collapse: collapse; }
+                .qr-cell { width: 110px; vertical-align: top; }
+                .info-cell { vertical-align: top; padding-left: 10px; }
+
+            </style>
+        </head>
+        <body>
+            
+            <div class='header-container'>
+                <div class='header-left'>
+                    " . ($logo_data ? "<img src='$logo_data' class='logo-img'>" : "") . "
+                    <div class='company-info'>
+                        <div class='company-name'>{$empresa['razon_social']}</div>
+                        <strong>NIT:</strong> {$empresa['nit']}<br>
+                        <strong>Dirección:</strong> {$empresa['direccion']}<br>
+                        <strong>Teléfono:</strong> {$empresa['telefono']}<br>
+                        <strong>Régimen:</strong> Responsable de IVA
+                    </div>
+                </div>
+                <div class='header-right'>
+                    <h2 class='factura-title'>FACTURA DE VENTA</h2>
+                    <div class='factura-subtitle'>No. {$resolucion['prefijo']}-{$numero_factura}</div>
+                    
+                    <div class='factura-details'>
+                        <strong>FACTURA No:</strong> $numero_factura<br>
+                        <strong>FECHA EMISIÓN:</strong> $fecha_emision<br>
+                        <strong>CIUDAD:</strong> Bogotá D.C.<br>
+                        <strong>FORMA DE PAGO:</strong> Contado
+                    </div>
+                </div>
+                <div class='clear'></div>
+            </div>
+
+            <div class='sections-container'>
+                <div class='section-box'>
+                    <div class='section-title'>VENDEDOR</div>
+                    <div class='client-info'>
+                        <strong>{$empresa['razon_social']}</strong><br>
+                        NIT: {$empresa['nit']}<br>
+                        {$empresa['direccion']}
+                    </div>
+                </div>
+                <div class='spacer'></div>
+                <div class='section-box'>
+                    <div class='section-title'>CLIENTE</div>
+                    <div class='client-info'>
+                        <strong>{$cliente['nombre_cliente']}</strong><br>
+                        ID: {$cliente['numero_doc']}<br>
+                        Dir: {$cliente['direccion']}<br>
+                        Email: {$cliente['email']}
+                    </div>
+                </div>
+            </div>
+
+            <table class='items'>
+                <thead>
+                    <tr>
+                        <th width='10%'>CANT</th>
+                        <th width='15%'>UNIDAD</th>
+                        <th width='15%'>CÓDIGO</th>
+                        <th width='30%'>DESCRIPCIÓN</th>
+                        <th width='15%'>P. UNITARIO</th>
+                        <th width='15%'>IMPORTE</th>
+                    </tr>
+                </thead>
+                <tbody>";
+
+        foreach ($items as $item) {
+            $html .= "<tr>
+                <td class='text-center'>{$item['cantidad']}</td>
+                <td class='text-center'>Unidad</td>
+                <td class='text-center'>{$item['codigo_producto']}</td>
+                <td>{$item['nombre_producto']}</td>
+                <td class='text-right'>$" . number_format($item['precio_unitario'], 2) . "</td>
+                <td class='text-right'>$" . number_format($item['subtotal'], 2) . "</td>
+            </tr>";
+        }
+
+        $html .= "
+                </tbody>
+            </table>
+            
+            <br>
+
+            <!-- Totals Section using Table Layout for stability -->
+            <div class='totals-container'>
+                <table class='totals-layout-table'>
+                    <tr>
+                        <td class='totals-layout-left'>
+                            <div class='amount-words'>
+                                <strong>SON:</strong><br>
+                                $total_letras
+                                <br><br>
+                                <small>Referencia interna: <strong>$referencia_pago</strong></small>
+                            </div>
+                        </td>
+                        <td class='totals-layout-right'>
+                            <table class='totals-table'>
+                                <tr>
+                                    <td class='label'>SUBTOTAL:</td>
+                                    <td class='value'>$" . number_format($subtotal, 2) . "</td>
+                                </tr>
+                                <tr>
+                                    <td class='label'>DESCUENTO:</td>
+                                    <td class='value'>$0.00</td>
+                                </tr>
+                                <tr>
+                                    <td class='label'>IMPUESTOS (19%):</td>
+                                    <td class='value'>$" . number_format($impuestos, 2) . "</td>
+                                </tr>
+                                <tr>
+                                    <td colspan='2' style='padding-top: 5px;'>
+                                        <div class='total-final'>
+                                            <span style='float:left'>TOTAL:</span>
+                                            <span style='float:right'>$" . number_format($total, 2) . "</span>
+                                            <div style='clear:both'></div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <div class='footer-fiscal'>
+                <table class='qr-layout-table'>
+                    <tr>
+                        <td class='qr-cell'>
+                             <img src='$qr_url' width='100' height='100' alt='QR Code'>
+                        </td>
+                        <td class='info-cell'>
+                            <strong>Consulta tu Factura en Línea</strong><br>
+                            Este documento es una factura de venta válida.<br>
+                            Escanea el código QR para ver el documento original en nuestro sistema.<br>
+                            Generado automáticamente por <strong>GP-Factura.Pro</strong><br>
+                            Resolución DIAN No. {$resolucion['numero_resolucion']} del {$resolucion['fecha_resolucion']} - Rango: {$resolucion['prefijo']}{$resolucion['consecutivo_inicial']} a {$resolucion['prefijo']}{$resolucion['consecutivo_final']}
+                        </td>
+                    </tr>
+                </table>
+            </div>
+            
+            <div style='text-align:center; margin-top:20px;' class='text-mini'>
+                 Gracias por su confianza.
+            </div>
+
+        </body>
+        </html>
+        ";
+
+        return $html;
+    }
+
+    private function generateEmailBody($factura, $items, $empresa, $cliente, $ref)
+    {
+        $numero = $factura['numero_factura'];
+        $total = number_format($factura['total'], 2);
+        $subtotal = number_format($factura['subtotal'], 2);
+        $impuestos = number_format($factura['impuestos'], 2);
+        $fecha = date('d/m/Y', strtotime($factura['fecha_emision']));
+
+        // Build items table rows
+        $itemsHtml = '';
+        foreach ($items as $item) {
+            $itemNombre = htmlspecialchars($item['nombre_producto']);
+            $itemCodigo = htmlspecialchars($item['codigo_producto'] ?? 'N/A');
+            $itemCantidad = $item['cantidad'];
+            $itemPrecio = number_format($item['precio_unitario'], 2);
+            $itemSubtotal = number_format($item['subtotal'], 2);
+
+            $itemsHtml .= "
+                                <tr>
+                                    <td style=\"padding: 12px 8px; border-bottom: 1px solid #21262d; color: #c9d1d9; font-size: 14px;\">$itemCodigo</td>
+                                    <td style=\"padding: 12px 8px; border-bottom: 1px solid #21262d; color: #c9d1d9; font-size: 14px;\">$itemNombre</td>
+                                    <td style=\"padding: 12px 8px; border-bottom: 1px solid #21262d; color: #8b949e; text-align: center; font-size: 14px;\">$itemCantidad</td>
+                                    <td style=\"padding: 12px 8px; border-bottom: 1px solid #21262d; color: #8b949e; text-align: right; font-size: 14px;\">\$$itemPrecio</td>
+                                    <td style=\"padding: 12px 8px; border-bottom: 1px solid #21262d; color: #ffffff; text-align: right; font-weight: bold; font-size: 14px;\">\$$itemSubtotal</td>
+                                </tr>";
+        }
+
+        // Get protocol and host for links
+        $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'];
+        $baseUrl = $protocol . '://' . $host . (defined('BASE_URL') ? BASE_URL : '');
+
+        return '<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin: 0; padding: 0; background-color: #0d1117; font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif, \'Apple Color Emoji\', \'Segoe UI Emoji\', \'Segoe UI Symbol\'; color: #ffffff;">
+<center>
+    <table border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 650px; background-color: #0d1117; margin: 0 auto; border-collapse: collapse;">
+        <!-- Header -->
+        <tr>
+            <td style="padding: 30px 20px; border-bottom: 1px solid #21262d;">
+                <table border="0" cellpadding="0" cellspacing="0" width="100%">
+                    <tr>
+                        <td align="left" style="font-size: 20px; font-weight: bold; color: #ffffff;">
+                            <span style="color: #ff3333; font-size: 24px;">&#9830;</span> GP-Factura.Pro
+                        </td>
+                        <td align="right">
+                            <a href="' . $baseUrl . '/facturas" style="background-color: #1f6feb; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-size: 14px; font-weight: bold; display: inline-block; font-family: sans-serif;">Ver Facturas</a>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+
+        <!-- Main Content -->
+        <tr>
+            <td align="center" style="padding: 40px 20px;">
+                <!-- Invoice Icon -->
+                <table border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto;">
+                    <tr>
+                        <td style="width: 80px; height: 80px; background-color: #238636; border-radius: 20px; text-align: center; vertical-align: middle;">
+                            <span style="font-size: 40px; color: #ffffff;">&#128196;</span>
+                        </td>
+                    </tr>
+                </table>
+                
+                <h1 style="font-size: 26px; font-weight: bold; margin-top: 30px; margin-bottom: 10px; color: #ffffff;">Nueva Factura Electrónica</h1>
+                
+                <p style="font-size: 18px; color: #7d8590; margin-top: 0; margin-bottom: 30px;">
+                    Hola, <strong style="color: #ffffff;">' . htmlspecialchars($cliente['nombre_cliente']) . '</strong>
+                </p>
+                
+                <p style="font-size: 16px; color: #8b949e; line-height: 1.6; margin-bottom: 30px; max-width: 480px; margin-left: auto; margin-right: auto;">
+                    Adjunto encontrarás tu factura electrónica <strong style="color: #58a6ff;">#' . $numero . '</strong> correspondiente a tu compra del ' . $fecha . '.
+                </p>
+
+                <!-- Invoice Summary Box -->
+                <table border="0" cellpadding="0" cellspacing="0" style="margin: 30px auto; background-color: #161b22; border: 1px solid #30363d; border-radius: 8px; max-width: 500px; width: 100%;">
+                    <tr>
+                        <td style="padding: 25px;">
+                            <table border="0" cellpadding="0" cellspacing="0" width="100%">
+                                <tr>
+                                    <td style="padding: 8px 0; color: #8b949e; font-size: 14px;">Factura:</td>
+                                    <td align="right" style="padding: 8px 0; color: #ffffff; font-size: 14px; font-weight: bold;">#' . $numero . '</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 8px 0; color: #8b949e; font-size: 14px;">Fecha:</td>
+                                    <td align="right" style="padding: 8px 0; color: #ffffff; font-size: 14px;">' . $fecha . '</td>
+                                </tr>
+                                <tr>
+                                    <td colspan="2" style="padding: 15px 0 10px 0; border-top: 1px solid #21262d;">
+                                        <table border="0" cellpadding="0" cellspacing="0" width="100%">
+                                            <tr>
+                                                <td style="padding: 4px 0; color: #8b949e; font-size: 14px;">Subtotal:</td>
+                                                <td align="right" style="padding: 4px 0; color: #c9d1d9; font-size: 14px;">$' . $subtotal . '</td>
+                                            </tr>
+                                            <tr>
+                                                <td style="padding: 4px 0; color: #8b949e; font-size: 14px;">Impuestos:</td>
+                                                <td align="right" style="padding: 4px 0; color: #c9d1d9; font-size: 14px;">$' . $impuestos . '</td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 15px 0 0 0; color: #ffffff; font-size: 18px; font-weight: bold; border-top: 2px solid #238636;">Total:</td>
+                                    <td align="right" style="padding: 15px 0 0 0; color: #3fb950; font-size: 22px; font-weight: bold; border-top: 2px solid #238636;">$' . $total . '</td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+
+                <!-- Payment Reference -->
+                <div style="margin: 30px auto; padding: 20px; background-color: #1f6feb; border-radius: 8px; max-width: 500px;">
+                    <p style="margin: 0 0 8px 0; color: #ffffff; font-size: 14px; font-weight: bold;">Referencia de Pago:</p>
+                    <p style="margin: 0; color: #ffffff; font-family: monospace; font-size: 20px; letter-spacing: 2px; font-weight: bold;">' . $ref . '</p>
+                </div>
+
+                <!-- Items Table (Optional - can be collapsed) -->
+                <details style="margin: 30px auto; max-width: 580px; width: 100%;">
+                    <summary style="cursor: pointer; padding: 15px; background-color: #161b22; border: 1px solid #30363d; border-radius: 8px; color: #58a6ff; font-size: 14px; font-weight: bold; list-style: none;">
+                        &#9660; Ver detalles de productos
+                    </summary>
+                    <div style="margin-top: 10px; background-color: #0d1117; border: 1px solid #30363d; border-radius: 8px; overflow: hidden;">
+                        <table border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse;">
+                            <thead>
+                                <tr style="background-color: #161b22;">
+                                    <th style="padding: 12px 8px; text-align: left; color: #8b949e; font-size: 12px; text-transform: uppercase; font-weight: 600; border-bottom: 2px solid #21262d;">Código</th>
+                                    <th style="padding: 12px 8px; text-align: left; color: #8b949e; font-size: 12px; text-transform: uppercase; font-weight: 600; border-bottom: 2px solid #21262d;">Producto</th>
+                                    <th style="padding: 12px 8px; text-align: center; color: #8b949e; font-size: 12px; text-transform: uppercase; font-weight: 600; border-bottom: 2px solid #21262d;">Cant.</th>
+                                    <th style="padding: 12px 8px; text-align: right; color: #8b949e; font-size: 12px; text-transform: uppercase; font-weight: 600; border-bottom: 2px solid #21262d;">Precio</th>
+                                    <th style="padding: 12px 8px; text-align: right; color: #8b949e; font-size: 12px; text-transform: uppercase; font-weight: 600; border-bottom: 2px solid #21262d;">Total</th>
+                                </tr>
+                            </thead>
+                            <tbody>' . $itemsHtml . '
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+
+                <div style="margin-top: 40px; font-size: 14px; color: #484f58;">
+                    <p style="margin: 5px 0;">Gracias por tu compra.</p>
+                    <p style="margin: 5px 0;">Si tienes alguna pregunta, no dudes en contactarnos.</p>
+                </div>
+            </td>
+        </tr>
+
+        <!-- Footer -->
+        <tr>
+            <td style="padding: 30px 20px; text-align: center; border-top: 1px solid #21262d; background-color: #0d1117;">
+                <div style="font-size: 16px; font-weight: bold; color: #ffffff; margin-bottom: 15px;">
+                    <span style="color: #ff3333; font-size: 20px;">&#9830;</span> GP-Factura.Pro
+                </div>
+                
+                <p style="font-size: 13px; color: #484f58; margin: 10px 0;">
+                    Sistema de Facturación Electrónica
+                </p>
+                
+                <p style="font-size: 12px; color: #484f58; margin: 20px 0 10px 0;">
+                    &copy; ' . date('Y') . ' GP-Factura.Pro. Todos los derechos reservados.
+                </p>
+                
+                <div style="margin-top: 20px;">
+                    <a href="mailto:gpfacturapro@gmail.com" style="color: #58a6ff; text-decoration: none; font-size: 13px; margin: 0 10px;">Soporte</a>
+                    <span style="color: #21262d;">|</span>
+                    <a href="' . $baseUrl . '" style="color: #58a6ff; text-decoration: none; font-size: 13px; margin: 0 10px;">Sitio Web</a>
+                </div>
+            </td>
+        </tr>
+    </table>
+</center>
+</body>
+</html>
+    ';
+    }
+
+    private function numeroALetras($amount)
+    {
+        $valor = intval($amount);
+        return "SON: " . number_format($valor, 0, '', '.') . " PESOS M/CTE";
     }
 
     public function show()
@@ -566,14 +945,17 @@ class FacturaController extends Controller
         if ($id) {
             $model = new Factura();
             try {
+                $factura = $model->find($id);
+                $numero = $factura['numero_factura'] ?? $id;
+
                 $model->delete($id);
+                \log_activity('Eliminar Factura', "Factura #$numero eliminada", 'Facturas');
+
                 $this->redirect('/facturas');
             } catch (\PDOException $e) {
-                // Check for foreign key constraint violation (SQLSTATE 23000)
                 if ($e->getCode() == '23000') {
                     $this->redirect('/facturas?error=constraint_violation');
                 } else {
-                    // Re-throw or generic error
                     $this->redirect('/facturas?error=unknown');
                 }
             } catch (\Exception $e) {
@@ -603,7 +985,6 @@ class FacturaController extends Controller
             $this->redirect('/facturas');
         }
 
-        // Load related data for dropdowns
         $empresas = $model->getEmpresas();
         $clientes = $model->getClientes();
         $productos = $model->getProductos();
@@ -637,10 +1018,8 @@ class FacturaController extends Controller
         try {
             $pdo->beginTransaction();
 
-            // Recalculate totals based on product details
             $subtotal_calculado = 0;
 
-            // Update invoice details (products) and calculate new subtotal
             if (isset($_POST['cantidad']) && is_array($_POST['cantidad'])) {
                 $stmtDetail = $pdo->prepare("
                     UPDATE detalle_factura
@@ -653,7 +1032,6 @@ class FacturaController extends Controller
                     $precio = $_POST['precio'][$id_detalle];
                     $subtotal_linea = $cantidad * $precio;
 
-                    // Accumulate subtotal
                     $subtotal_calculado += $subtotal_linea;
 
                     $stmtDetail->execute([
@@ -666,11 +1044,9 @@ class FacturaController extends Controller
                 }
             }
 
-            // Calculate taxes (assuming 19% IVA)
             $impuestos_calculados = $subtotal_calculado * 0.19;
             $total_calculado = $subtotal_calculado + $impuestos_calculados;
 
-            // Update main invoice data with recalculated values
             $stmt = $pdo->prepare("
                 UPDATE facturas 
                 SET id_empresa = ?, id_cliente = ?, numero_factura = ?, 
@@ -691,6 +1067,7 @@ class FacturaController extends Controller
             ]);
 
             $pdo->commit();
+            \log_activity('Actualizar Factura', "Factura #{$_POST['numero_factura']} actualizada (ID: $id)", 'Facturas');
             $this->redirect('/facturas');
 
         } catch (\Exception $e) {

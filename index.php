@@ -42,6 +42,7 @@ use App\Controllers\PermisoController;
 use App\Controllers\ResolucionController;
 use App\Controllers\PagoController;
 use App\Controllers\ClienteViewController;
+use App\Controllers\ReporteController;
 
 $router = new Router();
 
@@ -54,6 +55,14 @@ $router->get('/olvido-contrasena', [AuthController::class, 'showOlvidoContrasena
 $router->post('/olvido-contrasena', [AuthController::class, 'olvidoContrasena']);
 $router->get('/reset-password', [AuthController::class, 'showResetPassword']);
 $router->post('/reset-password', [AuthController::class, 'resetPassword']);
+
+// Google Auth Routes
+$router->get('/auth/google', [AuthController::class, 'googleLogin']);
+$router->get('/auth/google/callback', [AuthController::class, 'googleCallback']);
+
+// Magic Link/Code Routes
+$router->post('/auth/send-code', [AuthController::class, 'sendLoginCode']);
+$router->post('/auth/verify-code', [AuthController::class, 'verifyLoginCode']);
 
 $router->get('/', [DashboardController::class, 'index']);
 $router->get('/dashboard', [DashboardController::class, 'index']);
@@ -82,11 +91,13 @@ $router->get('/productos/eliminar', [ProductoController::class, 'delete']);
 $router->get('/facturas', [FacturaController::class, 'index']);
 $router->get('/facturas/crear', [FacturaController::class, 'create']);
 $router->post('/facturas/guardar', [FacturaController::class, 'store']);
+$router->post('/facturas/preview', [FacturaController::class, 'preview']);
 $router->get('/facturas/ver', [FacturaController::class, 'show']);
 $router->get('/facturas/editar', [FacturaController::class, 'edit']);
 $router->post('/facturas/actualizar', [FacturaController::class, 'update']);
 $router->get('/facturas/eliminar', [FacturaController::class, 'delete']);
 $router->get('/facturas/pdf', [FacturaController::class, 'generatePDF']);
+$router->get('/facturas/external', [FacturaController::class, 'external']);
 $router->get('/facturas/cardif', [FacturaController::class, 'cardif']);
 
 $router->get('/empresas', [EmpresaController::class, 'index']);
@@ -117,8 +128,11 @@ $router->get('/pagos/editar', [PagoController::class, 'edit']);
 $router->post('/pagos/actualizar', [PagoController::class, 'update']);
 $router->get('/pagos/eliminar', [PagoController::class, 'delete']);
 
+$router->get('/reportes/metodos', [ReporteController::class, 'metodos']);
+
 $router->get('/resolucion', [ResolucionController::class, 'index']);
 $router->post('/resolucion/guardar', [ResolucionController::class, 'store']);
+$router->get('/api/dian/check', [ResolucionController::class, 'checkConnection']);
 
 $router->get('/permisos', [PermisoController::class, 'index']);
 $router->get('/permisos/crear', [PermisoController::class, 'create']);
@@ -128,5 +142,19 @@ $router->post('/permisos/actualizar', [PermisoController::class, 'update']);
 $router->post('/permisos/eliminar', [PermisoController::class, 'delete']);
 
 $router->get('/cliente/facturas', [ClienteViewController::class, 'facturas']);
+
+$router->get('/estadisticas', [ReporteController::class, 'metodos']);
+$router->get('/reporte/detalle_metodo', [ReporteController::class, 'detalle_metodo']);
+$router->get('/reporte/users', [ReporteController::class, 'get_users']);
+$router->get('/reporte/pdf', [ReporteController::class, 'reporte_pdf']);
+
+// Activity Log Routes (Superadmin)
+$router->get('/actividad', [App\Controllers\ActivityLogController::class, 'index']);
+$router->post('/actividad/settings', [App\Controllers\ActivityLogController::class, 'updateSettings']);
+$router->get('/api/notifications', [App\Controllers\ActivityLogController::class, 'getNotifications']);
+$router->get('/api/notifications/mark-read', [App\Controllers\ActivityLogController::class, 'markRead']);
+
+// User Profile Routes
+$router->post('/perfil/update-avatar', [App\Controllers\PerfilController::class, 'updateAvatar']);
 
 $router->resolve();

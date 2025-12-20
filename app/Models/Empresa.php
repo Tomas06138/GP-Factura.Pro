@@ -19,6 +19,13 @@ class Empresa
         return $this->pdo->query("SELECT * FROM empresas ORDER BY id_empresa DESC")->fetchAll();
     }
 
+    public function searchByNit($term)
+    {
+        $stmt = $this->pdo->prepare("SELECT * FROM empresas WHERE nit LIKE ? ORDER BY id_empresa DESC");
+        $stmt->execute(["%$term%"]);
+        return $stmt->fetchAll();
+    }
+
     public function getById($id)
     {
         $stmt = $this->pdo->prepare("SELECT * FROM empresas WHERE id_empresa = ?");

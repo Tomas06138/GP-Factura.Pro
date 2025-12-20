@@ -3,9 +3,11 @@
 
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Permisos | GP-Factura.Pro</title>
-    <link rel="stylesheet" href="<?= BASE_URL ?>/public/css/style.css?v=<?= time() ?>">
+    <link rel="stylesheet" href="<?= BASE_URL ?>/public/css/modern_saas.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 
 <body>
@@ -14,65 +16,82 @@
 
     <div class="main-content">
 
-        <header>
-            <h1><i class="fa-solid fa-lock"></i> Gestión de Permisos</h1>
-            <div style="height: 80px;"></div>
-        </header>
-
-        <div class="container">
-            <div class="card">
-
-                <a href="<?= BASE_URL ?>/permisos/crear" class="btn"
-                    style="margin-bottom:15px; background-color: #1e1e2d;">
-                    <i class="fa-solid fa-plus"></i> <span style="color:white;">Crear Permiso</span>
+        <div class="top-header">
+            <div>
+                <h1 class="page-title">Gestión de Permisos</h1>
+                <p style="color: var(--text-muted); font-size: 0.9rem;">Controla qué pueden hacer los usuarios</p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 15px;">
+                <a href="<?= BASE_URL ?>/permisos/crear" class="btn btn-primary">
+                    <i class="fa-solid fa-plus"></i> Crear Permiso
                 </a>
-
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>ID Usuario</th>
-                            <th>Módulo</th>
-                            <th>Acción</th>
-                            <th>Permitido</th>
-                            <th>Acciones</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-                        <?php foreach ($permisos as $p): ?>
-                            <tr>
-                                <td><?= $p['id_permiso'] ?></td>
-                                <td><?= $p['id_usuario'] ?></td>
-                                <td><?= htmlspecialchars($p['modulo']) ?></td>
-                                <td><?= htmlspecialchars($p['accion']) ?></td>
-                                <td><?= $p['permitido'] ? "Sí" : "No" ?></td>
-
-                                <td>
-                                    <a href="<?= BASE_URL ?>/permisos/editar?id=<?= $p['id_permiso'] ?>"
-                                        class="btn btn-outline-primary btn-sm">
-                                        <i class="fa-solid fa-pen-to-square"></i>
-                                    </a>
-
-                                    <form action="<?= BASE_URL ?>/permisos/eliminar" method="POST" style="display:inline;">
-                                        <input type="hidden" name="id" value="<?= $p['id_permiso'] ?>">
-                                        <button type="submit" onclick="return confirm('¿Eliminar este permiso?')"
-                                            class="btn btn-danger btn-sm">
-                                            <i class="fas fa-trash"></i>
-                                        </button>
-                                    </form>
-                                </td>
-                            </tr>
-                        <?php endforeach ?>
-                    </tbody>
-                </table>
-
+                <?php include __DIR__ . '/../layouts/user_menu.php'; ?>
             </div>
         </div>
 
-        <footer>
-            © <?= date('Y') ?> - Sistema de Facturación Electrónica | Equipo de desarrollo de GP-Factura.Pro
-        </footer>
+        <div class="section-card">
+            <div class="table-responsive">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Usuario</th>
+                            <th>Módulo</th>
+                            <th>Acción</th>
+                            <th>Estado</th>
+                            <th style="text-align: right;">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (empty($permisos)): ?>
+                            <tr>
+                                <td colspan="5" style="text-align: center; padding: 20px; color: var(--text-muted);">
+                                    No hay permisos configurados.
+                                </td>
+                            </tr>
+                        <?php else: ?>
+                            <?php foreach ($permisos as $p): ?>
+                                <tr>
+                                    <td>
+                                        <div style="display: flex; align-items: center; gap: 8px;">
+                                            <span class="badge" style="background: #f5f6f8; border: 1px solid #e3e6ea;">
+                                                #<?= htmlspecialchars($p['id_usuario']) ?>
+                                            </span>
+                                            <span style="font-weight: 500; font-size: 0.9rem;">
+                                                <?= htmlspecialchars($p['nombre_usuario'] ?? 'Desconocido') ?>
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td style="font-weight: 500;"><?= htmlspecialchars($p['modulo']) ?></td>
+                                    <td><?= htmlspecialchars($p['accion']) ?></td>
+                                    <td>
+                                        <?php if ($p['permitido']): ?>
+                                            <span class="badge badge-success">Permitido</span>
+                                        <?php else: ?>
+                                            <span class="badge badge-danger">Denegado</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td style="text-align: right;">
+                                        <a href="<?= BASE_URL ?>/permisos/editar?id=<?= $p['id_permiso'] ?>"
+                                            class="btn btn-outline" style="padding: 4px 8px; font-size: 0.85rem;">
+                                            <i class="fa-solid fa-pen-to-square"></i>
+                                        </a>
+
+                                        <form action="<?= BASE_URL ?>/permisos/eliminar" method="POST" style="display:inline;">
+                                            <input type="hidden" name="id" value="<?= $p['id_permiso'] ?>">
+                                            <button type="submit" onclick="return confirm('¿Eliminar este permiso?')"
+                                                class="btn btn-outline"
+                                                style="padding: 4px 8px; font-size: 0.85rem; color: var(--danger-color); border-color: var(--danger-color);">
+                                                <i class="fas fa-trash"></i>
+                                            </button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            <?php endforeach ?>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
     </div>
 
 </body>

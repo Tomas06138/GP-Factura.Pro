@@ -69,7 +69,13 @@ class Pago
 
     public function getFacturas()
     {
-        return $this->query("SELECT id_factura, numero_factura FROM facturas ORDER BY id_factura DESC")->fetchAll();
+        $sql = "
+            SELECT f.id_factura, f.numero_factura, f.total, c.nombre_cliente
+            FROM facturas f
+            LEFT JOIN clientes c ON f.id_cliente = c.id_cliente
+            ORDER BY f.id_factura DESC
+        ";
+        return $this->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function getLastFactura()
@@ -178,6 +184,110 @@ class Pago
             $data['cuotas'] ?? null,
             $id
         ]);
+    }
+
+    public function getStatsByMethodFiltered($startDate = null, $endDate = null)
+    {
+        $sql = "
+            SELECT m.id_metodo, m.nombre_metodo, COUNT(p.id_pago) as total_pagos, IFNULL(SUM(p.monto), 0) as total_monto
+            FROM metodos_pago m
+            LEFT JOIN pagos p ON m.id_metodo = p.id_metodo
+        ";
+
+        $params = [];
+        $conditions = [];
+
+        if ($startDate) {
+            $conditions[] = "p.fecha_pago >= ?";
+            $params[] = $startDate . ' 00:00:00';
+        }
+
+        if ($endDate) {
+            $conditions[] = "p.fecha_pago <= ?";
+            $params[] = $endDate . ' 23:59:59';
+        }
+
+        if (!empty($conditions)) {
+            $sql .= " AND " . implode(" AND ", $conditions);
+        }
+
+        $sql .= " GROUP BY m.id_metodo, m.nombre_metodo ORDER BY total_monto DESC";
+
+        return $this->query($sql, $params)->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function getTotalAmount($startDate = null, $endDate = null)
+    {
+        $sql = "SELECT IFNULL(SUM(monto), 0) FROM pagos";
+        $params = [];
+        $conditions = [];
+
+        if ($startDate) {
+            $conditions[] = "fecha_pago >= ?";
+            $params[] = $startDate . ' 00:00:00';
+        }
+
+        if ($endDate) {
+            $conditions[] = "fecha_pago <= ?";
+            $params[] = $endDate . ' 23:59:59';
+        }
+
+        if (!empty($conditions)) {
+            $sql .= " WHERE " . implode(" AND ", $conditions);
+        }
+
+        return $this->query($sql, $params)->fetchColumn();
+    }
+
+    public function getCountPagos($startDate = null, $endDate = null)
+    {
+        $sql = "SELECT COUNT(*) FROM pagos";
+        $params = [];
+        $conditions = [];
+
+        if ($startDate) {
+            $conditions[] = "fecha_pago >= ?";
+            $params[] = $startDate . ' 00:00:00';
+        }
+
+        if ($endDate) {
+            $conditions[] = "fecha_pago <= ?";
+            $params[] = $endDate . ' 23:59:59';
+        }
+
+        if (!empty($conditions)) {
+            $sql .= " WHERE " . implode(" AND ", $conditions);
+        }
+
+        return $this->query($sql, $params)->fetchColumn();
+    }
+
+    public function getPagosByMethod($methodId, $startDate = null, $endDate = null)
+    {
+        $sql = "
+            SELECT p.*, f.numero_factura, c.nombre_cliente, u.nombre_usuario
+            FROM pagos p
+            LEFT JOIN facturas f ON p.id_factura = f.id_factura
+            LEFT JOIN clientes c ON f.id_cliente = c.id_cliente
+            LEFT JOIN usuarios u ON f.id_usuario = u.id_usuario
+            WHERE p.id_metodo = ?
+        ";
+
+        $params = [$methodId];
+
+        if ($startDate) {
+            $sql .= " AND p.fecha_pago >= ?";
+            $params[] = $startDate . ' 00:00:00';
+        }
+
+        if ($endDate) {
+            $sql .= " AND p.fecha_pago <= ?";
+            $params[] = $endDate . ' 23:59:59';
+        }
+
+        $sql .= " ORDER BY p.fecha_pago DESC";
+
+        return $this->query($sql, $params)->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function eliminar($id)

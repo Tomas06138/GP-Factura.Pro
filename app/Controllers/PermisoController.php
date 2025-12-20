@@ -60,13 +60,39 @@ class PermisoController extends Controller
             $this->redirect('/permisos');
         }
 
-        $data = $_POST;
+        $id_usuario = $_POST['id_usuario'];
+        $permitido = $_POST['permitido'];
 
-        // Try to create the permission and check if it succeeds
-        if ($this->permisoModel->crear($data)) {
+        // Ensure modulo and accion are arrays (handle single or multi select just in case, though view sends arrays)
+        $modulos = is_array($_POST['modulo']) ? $_POST['modulo'] : [$_POST['modulo']];
+        $acciones = is_array($_POST['accion']) ? $_POST['accion'] : [$_POST['accion']];
+
+        $successCount = 0;
+        $failCount = 0;
+
+        foreach ($modulos as $modulo) {
+            foreach ($acciones as $accion) {
+                // Construct data array for model
+                $data = [
+                    'id_usuario' => $id_usuario,
+                    'modulo' => $modulo,
+                    'accion' => $accion,
+                    'permitido' => $permitido
+                ];
+
+                if ($this->permisoModel->crear($data)) {
+                    $successCount++;
+                } else {
+                    $failCount++;
+                }
+            }
+        }
+
+        if ($successCount > 0) {
+            \log_activity('crear', "Se crearon $successCount nuevos permisos para el usuario ID: $id_usuario", 'Permisos');
             $this->redirect('/permisos');
         } else {
-            die("Error al guardar el permiso. Por favor verifica los datos.");
+            die("Error al guardar los permisos. No se pudo crear ninguno.");
         }
     }
 
@@ -115,6 +141,8 @@ class PermisoController extends Controller
 
         $this->permisoModel->editar($id, $data);
 
+        \log_activity('editar', "Se actualizó el permiso ID: $id", 'Permisos');
+
         $this->redirect('/permisos');
     }
 
@@ -134,6 +162,9 @@ class PermisoController extends Controller
         }
 
         $this->permisoModel->eliminar($id);
+
+        \log_activity('eliminar', "Se eliminó el permiso ID: $id", 'Permisos');
+
         $this->redirect('/permisos');
     }
 }

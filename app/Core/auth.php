@@ -68,6 +68,11 @@ if (!function_exists('require_login')) {
         exit;
     }
 
+    function current_user_id()
+    {
+        return $_SESSION['user_id'] ?? null;
+    }
+
     function current_user()
     {
         if (empty($_SESSION['id_usuario'])) {
@@ -172,6 +177,30 @@ if (!function_exists('require_login')) {
     {
         if (!tiene_permiso($modulo, $accion)) {
             bloquear();
+        }
+    }
+
+    function log_activity($action, $description, $module)
+    {
+        // Determine User ID
+        $userId = $_SESSION['id_usuario'] ?? $_SESSION['user_id'] ?? null;
+        if (!$userId)
+            return;
+
+        try {
+            // Ensure class exists
+            if (class_exists('\\App\\Models\\ActivityLog')) {
+                $logModel = new \App\Models\ActivityLog();
+                $logModel->create([
+                    'user_id' => $userId,
+                    'action' => $action,
+                    'description' => $description,
+                    'module' => $module
+                ]);
+            }
+        } catch (Exception $e) {
+            // Fail silently to not disrupt the app
+            error_log("Failed to log activity: " . $e->getMessage());
         }
     }
 

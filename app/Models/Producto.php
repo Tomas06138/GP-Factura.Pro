@@ -23,6 +23,19 @@ class Producto
         ")->fetchAll();
     }
 
+    public function searchByCode($term)
+    {
+        $stmt = $this->pdo->prepare("
+            SELECT p.*, c.nombre_categoria
+            FROM productos p
+            LEFT JOIN categorias c ON p.id_categoria = c.id_categoria
+            WHERE p.codigo_producto LIKE ?
+            ORDER BY p.id_producto DESC
+        ");
+        $stmt->execute(["%$term%"]);
+        return $stmt->fetchAll();
+    }
+
     public function find($id)
     {
         $stmt = $this->pdo->prepare("SELECT * FROM productos WHERE id_producto = ?");

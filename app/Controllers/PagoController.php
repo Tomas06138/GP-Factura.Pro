@@ -99,6 +99,8 @@ class PagoController extends Controller
                 (new Resolucion())->incrementCurrent($_POST['id_resolucion']);
             }
 
+            \log_activity('crear', "Registró un pago (ID: $id_pago)", 'Pagos');
+
             $this->redirect('/pagos');
         }
     }
@@ -120,7 +122,10 @@ class PagoController extends Controller
         $facturas = $model->getFacturas();
         $metodos = $model->getMetodosPago();
 
-        $this->view('pagos/edit', compact('pago', 'facturas', 'metodos'));
+        // Generate Automatic Transaction Number (e.g., TRX-123456789)
+        $nextTransactionNumber = 'TRX-' . mt_rand(100000000, 999999999);
+
+        $this->view('pagos/edit', compact('pago', 'facturas', 'metodos', 'nextTransactionNumber'));
     }
 
     public function update()
@@ -138,9 +143,10 @@ class PagoController extends Controller
 
             if ($model->detalleExiste($id)) {
                 $model->updateDetalle($id, $_POST);
-            } else {
                 $model->createDetalle($id, $_POST);
             }
+
+            \log_activity('editar', "Actualizó el pago ID: $id", 'Pagos');
 
             $this->redirect('/pagos');
         }
@@ -158,6 +164,7 @@ class PagoController extends Controller
             try {
                 $model = new Pago();
                 $model->eliminar($id);
+                \log_activity('eliminar', "Eliminó el pago ID: $id", 'Pagos');
             } catch (\PDOException $e) {
                 if ($e->getCode() == '23000' && strpos($e->getMessage(), '1451') !== false) {
                     header('Location: ' . BASE_URL . '/pagos?error=constraint_violation');

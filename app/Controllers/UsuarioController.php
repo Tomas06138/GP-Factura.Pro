@@ -51,6 +51,7 @@ class UsuarioController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['nombre_usuario'])) {
             $model = new Usuario();
             $model->create($_POST);
+            \log_activity('crear', "Creó un nuevo usuario: " . $_POST['nombre_usuario'], 'Usuarios');
             $this->redirect('/usuarios');
         }
     }
@@ -84,6 +85,7 @@ class UsuarioController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && $id) {
             $model = new Usuario();
             $model->update($id, $_POST);
+            \log_activity('editar', "Actualizó al usuario ID: $id", 'Usuarios');
             $this->redirect('/usuarios');
         }
     }
@@ -100,6 +102,7 @@ class UsuarioController extends Controller
             try {
                 $model = new Usuario();
                 $model->delete($id);
+                \log_activity('eliminar', "Eliminó al usuario ID: $id", 'Usuarios');
             } catch (\PDOException $e) {
                 if ($e->getCode() == '23000' && strpos($e->getMessage(), '1451') !== false) {
                     header('Location: ' . BASE_URL . '/usuarios?error=constraint_violation');

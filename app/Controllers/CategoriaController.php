@@ -50,6 +50,7 @@ class CategoriaController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['nombre_categoria'])) {
             $model = new Categoria();
             $model->create($_POST);
+            \log_activity('crear', "Creó la categoría: " . $_POST['nombre_categoria'], 'Categorías');
             $this->redirect('/categorias');
         }
     }
@@ -83,6 +84,7 @@ class CategoriaController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && $id) {
             $model = new Categoria();
             $model->update($id, $_POST);
+            \log_activity('editar', "Actualizó la categoría ID: $id", 'Categorías');
             $this->redirect('/categorias');
         }
     }
@@ -99,6 +101,7 @@ class CategoriaController extends Controller
             try {
                 $model = new Categoria();
                 $model->delete($id);
+                \log_activity('eliminar', "Eliminó la categoría ID: $id", 'Categorías');
             } catch (\PDOException $e) {
                 if ($e->getCode() == '23000' && strpos($e->getMessage(), '1451') !== false) {
                     header('Location: ' . BASE_URL . '/categorias?error=constraint_violation');

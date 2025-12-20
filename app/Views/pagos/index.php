@@ -3,10 +3,11 @@
 
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pagos | GP-Factura.Pro</title>
-    <!-- BASE_URL: <?= BASE_URL ?> -->
-    <link rel="stylesheet" href="<?= BASE_URL ?>/public/css/style.css?v=<?= time() ?>">
+    <link rel="stylesheet" href="<?= BASE_URL ?>/public/css/modern_saas.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 
 <body>
@@ -14,111 +15,120 @@
     <?php include __DIR__ . '/../layouts/sidebar.php'; ?>
 
     <div class="main-content">
-        <header>
-            <h1><i class="fa-solid fa-bag-shopping"></i> Gestión de Pagos</h1>
-            <div style="height: 80px;"></div>
-        </header>
+
+        <div class="top-header">
+            <div>
+                <h1 class="page-title">Gestión de Pagos</h1>
+                <p style="color: var(--text-muted); font-size: 0.9rem;">Historial y registro de recaudos</p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 15px;">
+                <a href="<?= BASE_URL ?>/pagos/crear" class="btn btn-primary">
+                    <i class="fa-solid fa-plus"></i> Registrar Nuevo Pago
+                </a>
+                <?php include __DIR__ . '/../layouts/user_menu.php'; ?>
+            </div>
+        </div>
 
         <?php if (isset($_GET['error']) && $_GET['error'] == 'constraint_violation'): ?>
-            <div class="alert alert-danger"
-                style="background-color: #f8d7da; color: #721c24; padding: 10px; margin-bottom: 20px; border-radius: 5px; border: 1px solid #f5c6cb;">
-                <strong>Error:</strong> No se puede eliminar este pago porque tiene registros asociados.
+            <div class="alert alert-danger">
+                <strong><i class="fa-solid fa-triangle-exclamation"></i> Error:</strong> No se puede eliminar este pago
+                porque tiene registros asociados.
             </div>
         <?php endif; ?>
 
-        <div class="container" style="margin-bottom: 20px;">
-            <!-- Search Card -->
-            <div class="card"
-                style="padding: 50px 20px; display: flex; flex-direction: column; align-items: center; justify-content: center;">
-                <h3 style="margin-bottom: 20px; color: #555;"><i class="fa-solid fa-search"></i> Buscar Pago</h3>
+        <div class="section-card">
+
+            <!-- Barra de búsqueda y filtros (simple) -->
+            <div
+                style="display: flex; gap: 10px; margin-bottom: 20px; align-items: center; background: #f9fafb; padding: 15px; border-radius: 8px; border: 1px solid #e3e6ea;">
                 <form action="<?= BASE_URL ?>/pagos" method="get"
-                    style="width: 100%; max-width: 300px; position: relative;">
-                    <input type="text" name="q" placeholder="Buscar por referencia..."
-                        value="<?= htmlspecialchars($q ?? '') ?>"
-                        style="width: 100%; padding: 12px 40px 12px 15px; border-radius: 25px; border: 1px solid #ddd; outline: none; box-shadow: inset 0 1px 3px rgba(0,0,0,0.05);">
-                    <button type="submit"
-                        style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #888;">
-                        <i class="fa-solid fa-magnifying-glass"></i>
-                    </button>
+                    style="display: flex; gap: 10px; flex: 1; align-items: center;">
+                    <div style="position: relative; flex: 1; max-width: 400px;">
+                        <i class="fa-solid fa-magnifying-glass"
+                            style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-muted);"></i>
+                        <input type="text" name="q" placeholder="Buscar por referencia..."
+                            value="<?= htmlspecialchars($q ?? '') ?>"
+                            style="width: 100%; padding: 10px 10px 10px 35px; border: 1px solid #d1d5db; border-radius: 6px; outline: none; transition: all 0.2s;">
+                    </div>
+                    <button type="submit" class="btn btn-outline" style="padding: 10px 15px;">Buscar</button>
+
                     <?php if (!empty($q)): ?>
-                        <a href="<?= BASE_URL ?>/pagos"
-                            style="position: absolute; right: 35px; top: 50%; transform: translateY(-50%); color: #999;"
-                            title="Limpiar">
-                            <i class="fa-solid fa-times"></i>
+                        <a href="<?= BASE_URL ?>/pagos" class="btn btn-outline" style="color: var(--text-muted);">
+                            <i class="fa-solid fa-times"></i> Limpiar
                         </a>
                     <?php endif; ?>
                 </form>
             </div>
 
-            <!-- Create Card -->
-            <a class="card" href="<?= BASE_URL ?>/pagos/crear"
-                style="text-decoration:none; display:flex; flex-direction: column; align-items: center; justify-content: center; padding: 50px 20px;">
-                <h3 style="color: #777; margin: 0;">+ Registrar Nuevo Pago</h3>
-                <p style="color: #777; margin-top: 10px;">Crear un nuevo registro</p>
-            </a>
-        </div>
-
-        <div class="container">
-            <!-- Table Container -->
-
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>ID</th>
-                        <th>Factura</th>
-                        <th>Método</th>
-                        <th>Detalles</th>
-                        <th>Monto</th>
-                        <th>Fecha</th>
-                        <th>Referencia</th>
-                        <th>Acciones</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($pagos)): ?>
+            <div class="table-responsive">
+                <table class="table">
+                    <thead>
                         <tr>
-                            <td colspan="8" style="text-align:center;">No hay pagos registrados.</td>
+                            <th>Ref.</th>
+                            <th>Factura</th>
+                            <th>Método</th>
+                            <th>Detalle</th>
+                            <th>Fecha</th>
+                            <th>Monto</th>
+                            <th style="text-align: right;">Acciones</th>
                         </tr>
-                    <?php else: ?>
-                        <?php foreach ($pagos as $p): ?>
-                            <?php
-                            // Logic for details display
-                            $detallesStr = '';
-                            // Check ID or Name logic. Assuming id 1=efectivo, 2=transferencia, 3=tarjeta from previous contexts or just use fields if present
-                            if (!empty($p['numero_transaccion'])) {
-                                $detallesStr .= "Tx: {$p['numero_transaccion']}<br>Origin: {$p['banco_origen']}";
-                            } elseif (!empty($p['numero_tarjeta'])) {
-                                $detallesStr .= "Card: **** " . substr($p['numero_tarjeta'], -4) . "<br>Titular: {$p['titular_tarjeta']}";
-                            } elseif (!empty($p['recibido_por'])) {
-                                $detallesStr .= "Recibe: {$p['recibido_por']}";
-                            }
-                            ?>
+                    </thead>
+                    <tbody>
+                        <?php if (empty($pagos)): ?>
                             <tr>
-                                <td><?= $p['id_pago'] ?></td>
-                                <td><?= htmlspecialchars($p['numero_factura'] ?? '-') ?></td>
-                                <td><?= htmlspecialchars($p['nombre_metodo'] ?? '-') ?></td>
-                                <td style="font-size: 0.9em; color: #555;"><?= $detallesStr ?></td>
-                                <td>$<?= number_format($p['monto'], 2) ?></td>
-                                <td><?= htmlspecialchars($p['fecha_pago']) ?></td>
-                                <td><strong><?= htmlspecialchars($p['referencia'] ?? '-') ?></strong></td>
-                                <td>
-                                    <a class="btn edit" href="<?= BASE_URL ?>/pagos/editar?id=<?= $p['id_pago'] ?>">
-                                        <i class="fa-solid fa-pen-to-square"></i>
-                                    </a>
-                                    <a class="btn delete" href="<?= BASE_URL ?>/pagos/eliminar?id=<?= $p['id_pago'] ?>"
-                                        onclick="return confirm('¿Eliminar pago?')">
-                                        <i class="fa-solid fa-trash"></i>
-                                    </a>
+                                <td colspan="7" style="text-align: center; padding: 40px; color: var(--text-muted);">
+                                    <div style="margin-bottom: 10px; font-size: 2rem; color: #d1d5db;"><i
+                                            class="fa-regular fa-money-bill-1"></i></div>
+                                    No se encontraron pagos registrados.
                                 </td>
                             </tr>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody>
-            </table>
+                        <?php else: ?>
+                            <?php foreach ($pagos as $p): ?>
+                                <?php
+                                $detallesStr = '';
+                                if (!empty($p['numero_transaccion'])) {
+                                    $detallesStr = "<div><span class='badge' style='font-size: 0.75rem; background: #f0fdf4; color: #166534;'>Tx: " . htmlspecialchars($p['numero_transaccion']) . "</span></div><div style='font-size: 0.8rem; color: var(--text-muted);'>" . htmlspecialchars($p['banco_origen']) . "</div>";
+                                } elseif (!empty($p['numero_tarjeta'])) {
+                                    $detallesStr = "<div><span class='badge' style='font-size: 0.75rem; background: #eff6ff; color: #1e40af;'>**** " . substr($p['numero_tarjeta'], -4) . "</span></div><div style='font-size: 0.8rem; color: var(--text-muted);'>" . htmlspecialchars($p['titular_tarjeta']) . "</div>";
+                                } elseif (!empty($p['recibido_por'])) {
+                                    $detallesStr = "<div><i class='fa-solid fa-user-check'></i> " . htmlspecialchars($p['recibido_por']) . "</div>";
+                                } else {
+                                    $detallesStr = "<span style='color: var(--text-muted);'>-</span>";
+                                }
+                                ?>
+                                <tr>
+                                    <td><strong><?= htmlspecialchars($p['referencia'] ?? '-') ?></strong></td>
+                                    <td>
+                                        <a href="#"
+                                            style="color: var(--primary-color); font-weight: 500; text-decoration: none;">
+                                            <?= htmlspecialchars($p['numero_factura'] ?? '-') ?>
+                                        </a>
+                                    </td>
+                                    <td><?= htmlspecialchars($p['nombre_metodo'] ?? '-') ?></td>
+                                    <td><?= $detallesStr ?></td>
+                                    <td><?= htmlspecialchars($p['fecha_pago']) ?></td>
+                                    <td style="font-weight: 700;">$<?= number_format($p['monto'], 0, ',', '.') ?></td>
+                                    <td style="text-align: right;">
+                                        <a class="btn btn-outline" style="padding: 4px 8px; font-size: 0.85rem;"
+                                            href="<?= BASE_URL ?>/pagos/editar?id=<?= $p['id_pago'] ?>">
+                                            <i class="fa-solid fa-pen"></i>
+                                        </a>
+                                        <a class="btn btn-outline"
+                                            style="padding: 4px 8px; font-size: 0.85rem; color: var(--danger-color); border-color: var(--danger-color);"
+                                            href="<?= BASE_URL ?>/pagos/eliminar?id=<?= $p['id_pago'] ?>"
+                                            onclick="return confirm('¿Eliminar pago?')">
+                                            <i class="fa-solid fa-trash"></i>
+                                        </a>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+
         </div>
-        <footer>
-            © <?= date('Y') ?> - Sistema de Facturación Electrónica | Equipo de desarrollo de GP-Factura.Pro
-        </footer>
+
     </div>
 </body>
 

@@ -73,4 +73,29 @@ class Usuario
         $stmt->execute([$id]);
         return $stmt->fetchAll();
     }
+    public function updateProfile($id, $data)
+    {
+        $fields = [];
+        $params = [];
+
+        if (isset($data['descripcion'])) {
+            $fields[] = "descripcion = ?";
+            $params[] = $data['descripcion'];
+        }
+
+        if (isset($data['avatar'])) {
+            $fields[] = "avatar = ?";
+            $params[] = $data['avatar'];
+        }
+
+        if (empty($fields)) {
+            return false;
+        }
+
+        $params[] = $id;
+        $sql = "UPDATE usuarios SET " . implode(', ', $fields) . " WHERE id_usuario = ?";
+
+        $stmt = $this->pdo->prepare($sql);
+        return $stmt->execute($params);
+    }
 }

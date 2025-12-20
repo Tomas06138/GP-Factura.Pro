@@ -15,7 +15,14 @@ class ProductoController extends Controller
         }
 
         $model = new Producto();
-        $productos = $model->getAll();
+        $q = $_GET['q'] ?? null;
+
+        if ($q) {
+            $productos = $model->searchByCode($q);
+        } else {
+            $productos = $model->getAll();
+        }
+
         $categorias = $model->getCategorias();
 
         // Check permissions for actions
@@ -29,6 +36,7 @@ class ProductoController extends Controller
         $this->view('productos/index', [
             'productos' => $productos,
             'categorias' => $categorias,
+            'q' => $q, // Pass search term
             'puede_crear' => $puede_crear,
             'puede_editar' => $puede_editar,
             'puede_eliminar' => $puede_eliminar,
@@ -59,6 +67,7 @@ class ProductoController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['nombre_producto'])) {
             $model = new Producto();
             $model->create($_POST);
+            \log_activity('crear', "Creó el producto: " . $_POST['nombre_producto'], 'Productos');
             $this->redirect('/productos');
         }
     }
@@ -93,6 +102,7 @@ class ProductoController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && $id) {
             $model = new Producto();
             $model->update($id, $_POST);
+            \log_activity('editar', "Actualizó el producto ID: $id", 'Productos');
             $this->redirect('/productos');
         }
     }
@@ -109,6 +119,7 @@ class ProductoController extends Controller
             try {
                 $model = new Producto();
                 $model->delete($id);
+                \log_activity('eliminar', "Eliminó el producto ID: $id", 'Productos');
             } catch (\PDOException $e) {
                 if ($e->getCode() == '23000' && strpos($e->getMessage(), '1451') !== false) {
                     header('Location: ' . BASE_URL . '/productos?error=constraint_violation');

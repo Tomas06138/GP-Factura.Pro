@@ -15,15 +15,23 @@ class EmpresaController extends Controller
         }
 
         $model = new Empresa();
-        $empresas = $model->getAll();
+        $q = $_GET['q'] ?? null;
 
-        // Check permissions for actions
+        if ($q) {
+            $empresas = $model->searchByNit($q);
+        } else {
+            $empresas = $model->getAll();
+        }
+
+        // Check permission for actions
         $puede_crear = tiene_permiso('empresas', 'crear');
         $puede_editar = tiene_permiso('empresas', 'editar');
         $puede_eliminar = tiene_permiso('empresas', 'eliminar');
 
         $this->view('empresas/index', [
+            'pagos' => null, // Just to avoid notice if view checks generic var, though unlikely
             'empresas' => $empresas,
+            'q' => $q, // Pass search term to view
             'puede_crear' => $puede_crear,
             'puede_editar' => $puede_editar,
             'puede_eliminar' => $puede_eliminar
@@ -50,6 +58,7 @@ class EmpresaController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['razon_social'])) {
             $model = new Empresa();
             $model->create($_POST);
+            \log_activity('crear', "Registró una empresa: " . $_POST['razon_social'], 'Empresas');
             $this->redirect('/empresas');
         }
     }
@@ -83,6 +92,7 @@ class EmpresaController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && $id) {
             $model = new Empresa();
             $model->update($id, $_POST);
+            \log_activity('editar', "Actualizó los datos de la empresa ID: $id", 'Empresas');
             $this->redirect('/empresas');
         }
     }
@@ -99,6 +109,7 @@ class EmpresaController extends Controller
             try {
                 $model = new Empresa();
                 $model->delete($id);
+                \log_activity('eliminar', "Eliminó la empresa ID: $id", 'Empresas');
             } catch (\PDOException $e) {
                 if ($e->getCode() == '23000' && strpos($e->getMessage(), '1451') !== false) {
                     header('Location: ' . BASE_URL . '/empresas?error=constraint_violation');

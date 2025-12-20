@@ -50,6 +50,7 @@ class MetodoPagoController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['nombre_metodo'])) {
             $model = new MetodoPago();
             $model->create($_POST);
+            \log_activity('crear', "Creó el método de pago: " . $_POST['nombre_metodo'], 'Métodos de Pago');
             $this->redirect('/metodos-pago');
         }
     }
@@ -83,6 +84,7 @@ class MetodoPagoController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && $id) {
             $model = new MetodoPago();
             $model->update($id, $_POST);
+            \log_activity('editar', "Actualizó el método de pago ID: $id", 'Métodos de Pago');
             $this->redirect('/metodos-pago');
         }
     }
@@ -99,6 +101,7 @@ class MetodoPagoController extends Controller
             try {
                 $model = new MetodoPago();
                 $model->delete($id);
+                \log_activity('eliminar', "Eliminó el método de pago ID: $id", 'Métodos de Pago');
             } catch (\PDOException $e) {
                 if ($e->getCode() == '23000' && strpos($e->getMessage(), '1451') !== false) {
                     header('Location: ' . BASE_URL . '/metodos-pago?error=constraint_violation');

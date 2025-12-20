@@ -5,8 +5,9 @@
     <meta charset="utf-8">
     <title>Ver Factura | GP-Factura.Pro</title>
     <!-- BASE_URL: <?= BASE_URL ?> -->
-    <link rel="stylesheet" href="<?= BASE_URL ?>/public/css/style.css?v=<?= time() ?>">
+    <link rel="stylesheet" href="<?= BASE_URL ?>/public/css/modern_saas.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 
 <body>
@@ -14,81 +15,111 @@
     <?php include __DIR__ . '/../layouts/sidebar.php'; ?>
 
     <div class="main-content">
-        <header>
-            <h1><i class="fa-solid fa-file-invoice"></i> Detalle de Factura
-                #<?= htmlspecialchars($factura['numero_factura'] ?? 'N/A') ?></h1>
-            <div style="height: 40px;"></div>
-        </header>
 
-        <div class="container">
-            <div class="card">
-                <h3>Información General</h3>
-                <table style="width: 100%; border-collapse: collapse;">
-                    <tr>
-                        <td style="padding: 10px; font-weight: bold; width: 200px;">Número de Factura:</td>
-                        <td style="padding: 10px;"><?= htmlspecialchars($factura['numero_factura'] ?? '-') ?></td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 10px; font-weight: bold;">Fecha de Emisión:</td>
-                        <td style="padding: 10px;"><?= htmlspecialchars($factura['fecha_emision'] ?? '-') ?></td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 10px; font-weight: bold;">Fecha de Vencimiento:</td>
-                        <td style="padding: 10px;"><?= htmlspecialchars($factura['fecha_vencimiento'] ?? '-') ?></td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 10px; font-weight: bold;">Estado:</td>
-                        <td style="padding: 10px;"><?= htmlspecialchars($factura['estado'] ?? '-') ?></td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 10px; font-weight: bold;">Total:</td>
-                        <td style="padding: 10px; font-size: 1.2rem; color: var(--primary-color); font-weight: bold;">
-                            $<?= number_format($factura['total'] ?? 0, 2) ?>
-                        </td>
-                    </tr>
-                </table>
+        <div class="top-header">
+            <div>
+                <h1 class="page-title">Detalle de Factura #<?= htmlspecialchars($factura['numero_factura'] ?? 'N/A') ?>
+                </h1>
+                <p style="color: var(--text-muted); font-size: 0.9rem;">Visualización detallada del documento</p>
             </div>
-
-            <?php if (!empty($factura['detalles'])): ?>
-                <div class="card">
-                    <h3>Productos</h3>
-                    <table class="table">
-                        <thead>
-                            <tr>
-                                <th>Producto</th>
-                                <th>Cantidad</th>
-                                <th>Precio Unitario</th>
-                                <th>Subtotal</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($factura['detalles'] as $detalle): ?>
-                                <tr>
-                                    <td><?= htmlspecialchars($detalle['nombre_producto'] ?? '-') ?></td>
-                                    <td><?= htmlspecialchars($detalle['cantidad'] ?? 0) ?></td>
-                                    <td>$<?= number_format($detalle['precio_unitario'] ?? 0, 2) ?></td>
-                                    <td>$<?= number_format($detalle['subtotal'] ?? 0, 2) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-
-            <div style="margin-top: 20px;">
-                <a href="<?= BASE_URL ?>/facturas" class="btn">
-                    <i class="fa-solid fa-arrow-left"></i> Volver al Listado
-                </a>
-                <a href="<?= BASE_URL ?>/facturas/imprimir?id=<?= $factura['id_factura'] ?>" class="btn"
-                    style="background-color: #10b981;">
+            <div style="display: flex; gap: 10px; align-items: center;">
+                <a href="<?= BASE_URL ?>/facturas/imprimir?id=<?= $factura['id_factura'] ?>" class="btn btn-outline"
+                    style="border-color: #10b981; color: #10b981;">
                     <i class="fa-solid fa-print"></i> Imprimir
                 </a>
+                <a href="<?= BASE_URL ?>/facturas" class="btn btn-outline">
+                    <i class="fa-solid fa-arrow-left"></i> Volver
+                </a>
+                <?php include __DIR__ . '/../layouts/user_menu.php'; ?>
             </div>
         </div>
 
-        <footer>
-            © <?= date('Y') ?> - Sistema de Facturación Electrónica
-        </footer>
+        <div style="max-width: 900px; margin: 0 auto; display: grid; grid-template-columns: 1fr; gap: 20px;">
+
+            <div class="section-card">
+                <h3 class="section-title"
+                    style="margin-bottom: 20px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+                    Información General
+                </h3>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                    <div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase;">Número
+                        </div>
+                        <div style="font-weight: 600; font-size: 1.1rem;">
+                            <?= htmlspecialchars($factura['numero_factura'] ?? '-') ?>
+                        </div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase;">Estado
+                        </div>
+                        <div>
+                            <?php if (($factura['estado'] ?? '') === 'pagada'): ?>
+                                <span class="badge badge-success">Pagada</span>
+                            <?php elseif (($factura['estado'] ?? '') === 'pendiente'): ?>
+                                <span class="badge badge-warning">Pendiente</span>
+                            <?php else: ?>
+                                <span class="badge"><?= htmlspecialchars($factura['estado'] ?? '-') ?></span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase;">Emisión
+                        </div>
+                        <div style="font-weight: 500;"><?= htmlspecialchars($factura['fecha_emision'] ?? '-') ?></div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase;">Vencimiento
+                        </div>
+                        <div style="font-weight: 500;"><?= htmlspecialchars($factura['fecha_vencimiento'] ?? '-') ?>
+                        </div>
+                    </div>
+                </div>
+
+                <div
+                    style="margin-top: 30px; padding: 15px; background: #f0fdf4; border-radius: 8px; border: 1px solid #bbf7d0; display: flex; justify-content: space-between; align-items: center;">
+                    <span style="font-weight: 600; color: #166534;">Total Facturado</span>
+                    <span
+                        style="font-size: 1.5rem; font-weight: 700; color: #166534;">$<?= number_format($factura['total'] ?? 0, 0, ',', '.') ?></span>
+                </div>
+            </div>
+
+            <?php if (!empty($factura['detalles'])): ?>
+                <div class="section-card">
+                    <h3 class="section-title"
+                        style="margin-bottom: 20px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+                        Detalle de Productos
+                    </h3>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Producto</th>
+                                    <th style="text-align: center;">Cant.</th>
+                                    <th style="text-align: right;">Precio Unit.</th>
+                                    <th style="text-align: right;">Subtotal</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($factura['detalles'] as $detalle): ?>
+                                    <tr>
+                                        <td style="font-weight: 500;">
+                                            <?= htmlspecialchars($detalle['nombre_producto'] ?? '-') ?>
+                                        </td>
+                                        <td style="text-align: center;"><?= htmlspecialchars($detalle['cantidad'] ?? 0) ?></td>
+                                        <td style="text-align: right;">
+                                            $<?= number_format($detalle['precio_unitario'] ?? 0, 0, ',', '.') ?></td>
+                                        <td style="text-align: right; font-weight: 600;">
+                                            $<?= number_format($detalle['subtotal'] ?? 0, 0, ',', '.') ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+        </div>
     </div>
 </body>
 
