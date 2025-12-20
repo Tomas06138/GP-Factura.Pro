@@ -6,8 +6,12 @@ if (session_status() === PHP_SESSION_NONE) {
 // ============================================
 // CARGAR VARIABLES DE ENTORNO (.env)
 // ============================================
-// Load .env file if it exists (for local development and production)
-$envFile = __DIR__ . '/../../.env';
+// Prioridad: .env.local (desarrollo) > .env (producción)
+$envFile = __DIR__ . '/../../.env.local';
+if (!file_exists($envFile)) {
+    $envFile = __DIR__ . '/../../.env';
+}
+
 if (file_exists($envFile)) {
     $lines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     foreach ($lines as $line) {
